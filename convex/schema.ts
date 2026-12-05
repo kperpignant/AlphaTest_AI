@@ -77,6 +77,9 @@ export default defineSchema({
     name: v.string(),
     description: v.optional(v.string()),
     sortOrder: v.number(),
+    createdById: v.optional(v.id("users")),
+    /** People assigned to execute this suite (golden path). */
+    assigneeIds: v.optional(v.array(v.id("users"))),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_project", ["projectId"]),
@@ -103,6 +106,19 @@ export default defineSchema({
     createdById: v.id("users"),
     createdAt: v.number(),
     updatedAt: v.number(),
+    similarSearch: v.optional(
+      v.object({
+        checkedAt: v.number(),
+        matches: v.array(
+          v.object({
+            testCaseId: v.id("testCases"),
+            title: v.string(),
+            status: caseStatus,
+            score: v.number(),
+          }),
+        ),
+      }),
+    ),
   })
     .index("by_project", ["projectId"])
     .index("by_suite", ["suiteId"])
@@ -119,13 +135,15 @@ export default defineSchema({
     name: v.string(),
     description: v.optional(v.string()),
     status: runStatus,
+    assigneeId: v.optional(v.id("users")),
     createdById: v.id("users"),
     createdAt: v.number(),
     updatedAt: v.number(),
     completedAt: v.optional(v.number()),
   })
     .index("by_project", ["projectId"])
-    .index("by_suite", ["suiteId"]),
+    .index("by_suite", ["suiteId"])
+    .index("by_assignee", ["assigneeId"]),
 
   testRunResults: defineTable({
     testRunId: v.id("testRuns"),

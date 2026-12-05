@@ -257,6 +257,31 @@ export const remove = mutation({
   },
 });
 
+export const saveSimilarSearch = internalMutation({
+  args: {
+    testCaseId: v.id("testCases"),
+    checkedAt: v.number(),
+    matches: v.array(
+      v.object({
+        testCaseId: v.id("testCases"),
+        title: v.string(),
+        status: caseStatus,
+        score: v.number(),
+      }),
+    ),
+  },
+  handler: async (ctx, args) => {
+    const testCase = await ctx.db.get(args.testCaseId);
+    if (!testCase) return;
+    await ctx.db.patch(args.testCaseId, {
+      similarSearch: {
+        checkedAt: args.checkedAt,
+        matches: args.matches,
+      },
+    });
+  },
+});
+
 export const patchStatus = internalMutation({
   args: {
     testCaseId: v.id("testCases"),

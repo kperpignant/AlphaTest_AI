@@ -156,6 +156,13 @@ function MainView({
               suiteId: view.suiteId,
             })
           }
+          onOpenRun={(testRunId) =>
+            setView({
+              kind: "run",
+              projectId: view.projectId,
+              testRunId,
+            })
+          }
         />
       );
     case "caseNew":

@@ -38,7 +38,12 @@ export function SettingsPanel({ onBack }: { onBack: () => void }) {
         <span>Settings</span>
       </div>
 
-      <h1>Settings</h1>
+      <div className="row">
+        <button type="button" className="btn secondary" onClick={onBack}>
+          Back
+        </button>
+        <h1>Settings</h1>
+      </div>
       <p className="muted" style={{ marginTop: 0 }}>
         Bring-your-own-key (BYOK) for AI assists. Keys are stored on your user
         record in Convex and are visible to deployment admins — prefer

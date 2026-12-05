@@ -1,6 +1,24 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { requireProjectAccess } from "./security";
+import type { Doc } from "./_generated/dataModel";
+import type { QueryCtx } from "./_generated/server";
+import { requireProjectAccess, toPublicUser } from "./security";
+
+async function withSuiteMeta(ctx: QueryCtx, suite: Doc<"suites">) {
+  const creator = suite.createdById
+    ? await ctx.db.get(suite.createdById)
+    : null;
+  const assignees = [];
+  for (const userId of suite.assigneeIds ?? []) {
+    const user = await ctx.db.get(userId);
+    if (user) assignees.push(toPublicUser(user));
+  }
+  return {
+    ...suite,
+    creatorName: creator?.name ?? creator?.email ?? null,
+    assignees,
+  };
+}
 
 export const listByProject = query({
   args: { projectId: v.id("projects") },
@@ -10,7 +28,10 @@ export const listByProject = query({
       .query("suites")
       .withIndex("by_project", (q) => q.eq("projectId", projectId))
       .collect();
-    return suites.sort((a, b) => a.sortOrder - b.sortOrder);
+    const enriched = await Promise.all(
+      suites.map((suite) => withSuiteMeta(ctx, suite)),
+    );
+    return enriched.sort((a, b) => a.sortOrder - b.sortOrder);
   },
 });
 
@@ -20,7 +41,7 @@ export const get = query({
     const suite = await ctx.db.get(suiteId);
     if (!suite) return null;
     await requireProjectAccess(ctx, suite.projectId);
-    return suite;
+    return await withSuiteMeta(ctx, suite);
   },
 });
 
@@ -31,7 +52,7 @@ export const create = mutation({
     description: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireProjectAccess(ctx, args.projectId);
+    const user = await requireProjectAccess(ctx, args.projectId);
     const name = args.name.trim();
     if (!name) throw new Error("Suite name is required.");
 
@@ -46,6 +67,7 @@ export const create = mutation({
       projectId: args.projectId,
       name,
       description: args.description?.trim() || undefined,
+      createdById: user._id,
       sortOrder,
       createdAt: now,
       updatedAt: now,

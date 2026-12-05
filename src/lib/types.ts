@@ -62,3 +62,17 @@ export const CASE_STATUSES: CaseStatus[] = [
 export function formatLabel(value: string): string {
   return value.replace(/_/g, " ");
 }
+
+export function formatWhen(timestamp: number | undefined | null): string {
+  if (!timestamp) return "unknown time";
+  return new Date(timestamp).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+export function confirmPaidApi(feature: string): boolean {
+  return window.confirm(
+    `${feature} calls a paid API with your own key and may incur a charge. Continue?`,
+  );
+}

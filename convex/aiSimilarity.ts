@@ -22,6 +22,7 @@ export const findSimilar = action({
     | {
         ok: true;
         reason: null;
+        checkedAt: number;
         matches: Array<{
           testCaseId: Id<"testCases">;
           title: string;
@@ -104,6 +105,25 @@ export const findSimilar = action({
       if (enriched.length >= limit) break;
     }
 
-    return { ok: true as const, reason: null, matches: enriched };
+    const checkedAt = Date.now();
+    if (args.excludeTestCaseId) {
+      await ctx.runMutation(internal.testCases.saveSimilarSearch, {
+        testCaseId: args.excludeTestCaseId,
+        checkedAt,
+        matches: enriched.map((match) => ({
+          testCaseId: match.testCaseId,
+          title: match.title,
+          status: match.status,
+          score: match.score,
+        })),
+      });
+    }
+
+    return {
+      ok: true as const,
+      reason: null,
+      checkedAt,
+      matches: enriched,
+    };
   },
 });

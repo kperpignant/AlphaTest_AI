@@ -6,7 +6,9 @@ import {
   CASE_PRIORITIES,
   CASE_STATUSES,
   CASE_TYPES,
+  confirmPaidApi,
   formatLabel,
+  formatWhen,
   type CasePriority,
   type CaseStatus,
   type CaseType,
@@ -34,9 +36,7 @@ export function CaseDetail({
 
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [similar, setSimilar] = useState<
-    Array<{ testCaseId: Id<"testCases">; title: string; score: number }>
-  >([]);
+  const [similarBusy, setSimilarBusy] = useState(false);
   const [form, setForm] = useState<{
     title: string;
     description: string;
@@ -131,6 +131,15 @@ export function CaseDetail({
 
   async function handleSimilar() {
     if (!testCase) return;
+    if (
+      !confirmPaidApi(
+        "Similar cases searches with your OpenAI embeddings key",
+      )
+    ) {
+      return;
+    }
+    setSimilarBusy(true);
+    setError(null);
     try {
       const result = await findSimilar({
         projectId,
@@ -140,10 +149,11 @@ export function CaseDetail({
         description: testCase.description,
         excludeTestCaseId: testCaseId,
       });
-      if (result.ok) setSimilar(result.matches);
-      else setError(result.reason);
+      if (!result.ok) setError(result.reason);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Similarity failed");
+    } finally {
+      setSimilarBusy(false);
     }
   }
 
@@ -159,7 +169,12 @@ export function CaseDetail({
 
       <div className="row spread">
         <div>
-          <h1>{testCase.title}</h1>
+          <div className="row">
+            <button type="button" className="btn secondary" onClick={onBack}>
+              Back
+            </button>
+            <h1>{testCase.title}</h1>
+          </div>
           <div className="row" style={{ marginTop: "0.5rem" }}>
             <span className="badge">{formatLabel(testCase.type)}</span>
             <span className="badge">{formatLabel(testCase.priority)}</span>
@@ -180,42 +195,52 @@ export function CaseDetail({
           <button
             type="button"
             className="btn secondary"
+            disabled={similarBusy}
             onClick={() => void handleSimilar()}
           >
-            Similar cases
+            {similarBusy ? "Searching…" : "Similar cases"}
           </button>
-          <button
-            type="button"
-            className="btn secondary"
-            onClick={() => {
-              setEditing(true);
-              setForm({
-                title: testCase.title,
-                description: testCase.description ?? "",
-                steps: testCase.steps,
-                expectedResult: testCase.expectedResult,
-                preconditions: testCase.preconditions ?? "",
-                estimate: testCase.estimate ?? "",
-                type: testCase.type,
-                priority: testCase.priority,
-                status: testCase.status,
-                labels: (testCase.labels ?? []).join(", "),
-                pageUrl: testCase.pageUrl ?? "",
-                browserNotes: testCase.browserNotes ?? "",
-                assigneeId: testCase.assigneeId ?? "",
-              });
-            }}
-          >
-            Edit
-          </button>
+          {editing ? null : (
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => {
+                setEditing(true);
+                setForm({
+                  title: testCase.title,
+                  description: testCase.description ?? "",
+                  steps: testCase.steps,
+                  expectedResult: testCase.expectedResult,
+                  preconditions: testCase.preconditions ?? "",
+                  estimate: testCase.estimate ?? "",
+                  type: testCase.type,
+                  priority: testCase.priority,
+                  status: testCase.status,
+                  labels: (testCase.labels ?? []).join(", "),
+                  pageUrl: testCase.pageUrl ?? "",
+                  browserNotes: testCase.browserNotes ?? "",
+                  assigneeId: testCase.assigneeId ?? "",
+                });
+              }}
+            >
+              Edit
+            </button>
+          )}
           <button
             type="button"
             className="btn danger"
-            onClick={() =>
+            onClick={() => {
+              if (
+                !window.confirm(
+                  "Delete this test case? Attachments are removed too. This cannot be undone.",
+                )
+              ) {
+                return;
+              }
               void remove({ testCaseId })
                 .then(onBack)
-                .catch((err: Error) => setError(err.message))
-            }
+                .catch((err: Error) => setError(err.message));
+            }}
           >
             Delete
           </button>
@@ -380,17 +405,28 @@ export function CaseDetail({
         </div>
       )}
 
-      {similar.length > 0 ? (
+      {testCase.similarSearch ? (
         <div className="panel stack">
-          <h2>Similar cases</h2>
-          <ul className="list">
-            {similar.map((m) => (
-              <li key={m.testCaseId} className="row spread">
-                <span>{m.title}</span>
-                <span className="badge">{(m.score * 100).toFixed(0)}%</span>
-              </li>
-            ))}
-          </ul>
+          <div className="row spread">
+            <h2>Similar cases</h2>
+            <span className="muted small">
+              As of {formatWhen(testCase.similarSearch.checkedAt)}
+            </span>
+          </div>
+          {testCase.similarSearch.matches.length === 0 ? (
+            <div className="empty">No similar cases in this project.</div>
+          ) : (
+            <ul className="list">
+              {testCase.similarSearch.matches.map((m) => (
+                <li key={m.testCaseId} className="row spread">
+                  <span>{m.title}</span>
+                  <span className="badge">
+                    {formatLabel(m.status)} · {(m.score * 100).toFixed(0)}%
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       ) : null}
 
@@ -413,7 +449,12 @@ export function CaseDetail({
               <button
                 type="button"
                 className="btn ghost"
-                onClick={() => void removeAttachment({ attachmentId: att._id })}
+                onClick={() => {
+                  if (!window.confirm(`Remove attachment “${att.fileName}”?`)) {
+                    return;
+                  }
+                  void removeAttachment({ attachmentId: att._id });
+                }}
               >
                 Remove
               </button>

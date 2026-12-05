@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { ResultSummary } from "./ResultSummary";
 import { formatLabel } from "../lib/types";
 
 const RESULT_STATUSES = [
@@ -23,7 +24,12 @@ export function RunView({
   onBack: () => void;
 }) {
   const data = useQuery(api.testRuns.getWithResults, { testRunId });
+  const members = useQuery(
+    api.users.listForProject,
+    data ? { projectId: data.run.projectId } : "skip",
+  );
   const setResultStatus = useMutation(api.testRuns.setResultStatus);
+  const setAssignee = useMutation(api.testRuns.setAssignee);
   const regenerate = useAction(api.aiFailureAssist.regenerate);
   const me = useQuery(api.users.current);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -72,12 +78,41 @@ export function RunView({
 
       <div className="row spread">
         <div>
-          <h1>{run.name}</h1>
+          <div className="row">
+            <button type="button" className="btn secondary" onClick={onBack}>
+              Back
+            </button>
+            <h1>{run.name}</h1>
+          </div>
           <p className="muted" style={{ margin: "0.35rem 0 0" }}>
             {run.description}
           </p>
         </div>
         <span className="badge accent">{formatLabel(run.status)}</span>
+      </div>
+
+      <div className="panel stack">
+        <ResultSummary summary={run.summary} />
+        <label className="label">
+          Assigned to
+          <select
+            value={run.assigneeId ?? ""}
+            onChange={(e) => {
+              const value = e.target.value as Id<"users"> | "";
+              void setAssignee({
+                testRunId,
+                assigneeId: value || null,
+              }).catch((err: Error) => setError(err.message));
+            }}
+          >
+            <option value="">Unassigned</option>
+            {(members ?? []).map((member) => (
+              <option key={member._id} value={member._id}>
+                {member.name ?? member.email ?? "Member"}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {error ? <div className="error">{error}</div> : null}

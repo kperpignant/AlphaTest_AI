@@ -6,7 +6,130 @@ import {
   query,
 } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { requireProjectAccess } from "./security";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { requireProjectAccess, toPublicUser } from "./security";
+
+export type RunCounts = {
+  total: number;
+  passed: number;
+  failed: number;
+  blocked: number;
+  skipped: number;
+  notStarted: number;
+  passedPercent: number;
+  failedPercent: number;
+};
+
+export function summarizeResults(
+  results: Array<{ status: string }>,
+): RunCounts {
+  const total = results.length;
+  const passed = results.filter((r) => r.status === "passed").length;
+  const failed = results.filter((r) => r.status === "failed").length;
+  const blocked = results.filter((r) => r.status === "blocked").length;
+  const skipped = results.filter((r) => r.status === "skipped").length;
+  const notStarted = results.filter((r) => r.status === "not_started").length;
+  const percent = (count: number) =>
+    total === 0 ? 0 : Math.round((count / total) * 100);
+  return {
+    total,
+    passed,
+    failed,
+    blocked,
+    skipped,
+    notStarted,
+    passedPercent: percent(passed),
+    failedPercent: percent(failed),
+  };
+}
+
+function addCounts(a: RunCounts, b: RunCounts): RunCounts {
+  const total = a.total + b.total;
+  const passed = a.passed + b.passed;
+  const failed = a.failed + b.failed;
+  const percent = (count: number) =>
+    total === 0 ? 0 : Math.round((count / total) * 100);
+  return {
+    total,
+    passed,
+    failed,
+    blocked: a.blocked + b.blocked,
+    skipped: a.skipped + b.skipped,
+    notStarted: a.notStarted + b.notStarted,
+    passedPercent: percent(passed),
+    failedPercent: percent(failed),
+  };
+}
+
+async function decorateRun(
+  ctx: QueryCtx | MutationCtx,
+  run: Doc<"testRuns">,
+) {
+  const results = await ctx.db
+    .query("testRunResults")
+    .withIndex("by_run", (q) => q.eq("testRunId", run._id))
+    .collect();
+  const assignee = run.assigneeId ? await ctx.db.get(run.assigneeId) : null;
+  return {
+    ...run,
+    summary: summarizeResults(results),
+    assignee: assignee ? toPublicUser(assignee) : null,
+  };
+}
+
+async function assertProjectMember(
+  ctx: MutationCtx,
+  projectId: Id<"projects">,
+  userId: Id<"users">,
+) {
+  const membership = await ctx.db
+    .query("projectMembers")
+    .withIndex("by_project_and_user", (q) =>
+      q.eq("projectId", projectId).eq("userId", userId),
+    )
+    .first();
+  if (!membership) {
+    throw new Error("That person is not a member of this project.");
+  }
+}
+
+async function insertRun(
+  ctx: MutationCtx,
+  args: {
+    projectId: Id<"projects">;
+    name: string;
+    description?: string;
+    suiteId?: Id<"suites">;
+    assigneeId?: Id<"users">;
+    caseIds: Id<"testCases">[];
+    createdById: Id<"users">;
+  },
+): Promise<Id<"testRuns">> {
+  const now = Date.now();
+  const testRunId = await ctx.db.insert("testRuns", {
+    projectId: args.projectId,
+    suiteId: args.suiteId,
+    name: args.name,
+    description: args.description,
+    status: "not_started",
+    assigneeId: args.assigneeId,
+    createdById: args.createdById,
+    createdAt: now,
+    updatedAt: now,
+  });
+  let sortOrder = 0;
+  for (const testCaseId of args.caseIds) {
+    await ctx.db.insert("testRunResults", {
+      testRunId,
+      testCaseId,
+      projectId: args.projectId,
+      status: "not_started",
+      sortOrder: sortOrder++,
+    });
+  }
+  return testRunId;
+}
 
 const resultStatus = v.union(
   v.literal("not_started"),
@@ -45,7 +168,8 @@ export const listByProject = query({
       .query("testRuns")
       .withIndex("by_project", (q) => q.eq("projectId", projectId))
       .collect();
-    return runs.sort((a, b) => b.createdAt - a.createdAt);
+    const decorated = await Promise.all(runs.map((run) => decorateRun(ctx, run)));
+    return decorated.sort((a, b) => b.createdAt - a.createdAt);
   },
 });
 
@@ -79,7 +203,32 @@ export const getWithResults = query({
       }),
     );
 
-    return { run, results: enriched };
+    return { run: await decorateRun(ctx, run), results: enriched };
+  },
+});
+
+export const suiteReport = query({
+  args: { suiteId: v.id("suites") },
+  handler: async (ctx, { suiteId }) => {
+    const suite = await ctx.db.get(suiteId);
+    if (!suite) return null;
+    await requireProjectAccess(ctx, suite.projectId);
+
+    const runs = await ctx.db
+      .query("testRuns")
+      .withIndex("by_suite", (q) => q.eq("suiteId", suiteId))
+      .collect();
+    const decorated = await Promise.all(
+      runs.map((run) => decorateRun(ctx, run)),
+    );
+    decorated.sort((a, b) => b.createdAt - a.createdAt);
+
+    const aggregate = decorated.reduce(
+      (sum, run) => addCounts(sum, run.summary),
+      summarizeResults([]),
+    );
+
+    return { runs: decorated, aggregate };
   },
 });
 
@@ -90,11 +239,15 @@ export const create = mutation({
     description: v.optional(v.string()),
     suiteId: v.optional(v.id("suites")),
     testCaseIds: v.optional(v.array(v.id("testCases"))),
+    assigneeId: v.optional(v.id("users")),
   },
   handler: async (ctx, args) => {
     const user = await requireProjectAccess(ctx, args.projectId);
     const name = args.name.trim();
     if (!name) throw new Error("Run name is required.");
+    if (args.assigneeId) {
+      await assertProjectMember(ctx, args.projectId, args.assigneeId);
+    }
 
     let caseIds = args.testCaseIds ?? [];
     if (args.suiteId) {
@@ -122,30 +275,100 @@ export const create = mutation({
       }
     }
 
-    const now = Date.now();
-    const testRunId = await ctx.db.insert("testRuns", {
+    return await insertRun(ctx, {
       projectId: args.projectId,
-      suiteId: args.suiteId,
       name,
       description: args.description?.trim() || undefined,
-      status: "not_started",
+      suiteId: args.suiteId,
+      assigneeId: args.assigneeId,
+      caseIds,
       createdById: user._id,
-      createdAt: now,
-      updatedAt: now,
     });
+  },
+});
 
-    let sortOrder = 0;
-    for (const testCaseId of caseIds) {
-      await ctx.db.insert("testRunResults", {
-        testRunId,
-        testCaseId,
-        projectId: args.projectId,
-        status: "not_started",
-        sortOrder: sortOrder++,
-      });
+export const setAssignee = mutation({
+  args: {
+    testRunId: v.id("testRuns"),
+    assigneeId: v.union(v.id("users"), v.null()),
+  },
+  handler: async (ctx, args) => {
+    const run = await ctx.db.get(args.testRunId);
+    if (!run) throw new Error("Run not found.");
+    await requireProjectAccess(ctx, run.projectId);
+    if (args.assigneeId) {
+      await assertProjectMember(ctx, run.projectId, args.assigneeId);
+    }
+    await ctx.db.patch(args.testRunId, {
+      assigneeId: args.assigneeId ?? undefined,
+      updatedAt: Date.now(),
+    });
+  },
+});
+
+/** Assign a suite to people and open a run for each so their results can be collected. */
+export const assignGoldenPath = mutation({
+  args: {
+    suiteId: v.id("suites"),
+    userIds: v.array(v.id("users")),
+  },
+  handler: async (ctx, args) => {
+    const suite = await ctx.db.get(args.suiteId);
+    if (!suite) throw new Error("Suite not found.");
+    const actor = await requireProjectAccess(ctx, suite.projectId);
+    const userIds = [...new Set(args.userIds)];
+    if (userIds.length === 0) {
+      throw new Error("Select at least one person to assign.");
     }
 
-    return testRunId;
+    const cases = await ctx.db
+      .query("testCases")
+      .withIndex("by_suite", (q) => q.eq("suiteId", args.suiteId))
+      .collect();
+    if (cases.length === 0) {
+      throw new Error("Add test cases to this suite before assigning it.");
+    }
+
+    for (const userId of userIds) {
+      await assertProjectMember(ctx, suite.projectId, userId);
+    }
+
+    await ctx.db.patch(args.suiteId, {
+      assigneeIds: userIds,
+      updatedAt: Date.now(),
+    });
+
+    const existing = await ctx.db
+      .query("testRuns")
+      .withIndex("by_suite", (q) => q.eq("suiteId", args.suiteId))
+      .collect();
+
+    const runIds: Id<"testRuns">[] = [];
+    for (const userId of userIds) {
+      const open = existing.find(
+        (run) =>
+          run.assigneeId === userId &&
+          (run.status === "not_started" || run.status === "in_progress"),
+      );
+      if (open) {
+        runIds.push(open._id);
+        continue;
+      }
+      const person = await ctx.db.get(userId);
+      const label = person?.name ?? person?.email ?? "tester";
+      const id = await insertRun(ctx, {
+        projectId: suite.projectId,
+        suiteId: suite._id,
+        name: `${suite.name} — ${label}`,
+        description: `Golden path assignment for ${label}`,
+        assigneeId: userId,
+        caseIds: cases.map((c) => c._id),
+        createdById: actor._id,
+      });
+      runIds.push(id);
+    }
+
+    return { runIds };
   },
 });
 

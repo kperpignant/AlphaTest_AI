@@ -1,12 +1,14 @@
-import { useMemo, useState } from "react";
-import { useQuery } from "convex/react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { ResultSummary } from "./ResultSummary";
 import {
   CASE_PRIORITIES,
   CASE_STATUSES,
   CASE_TYPES,
   formatLabel,
+  formatWhen,
   type CasePriority,
   type CaseStatus,
   type CaseType,
@@ -18,18 +20,31 @@ export function SuiteView({
   onBack,
   onOpenCase,
   onNewCase,
+  onOpenRun,
 }: {
   projectId: Id<"projects">;
   suiteId: Id<"suites">;
   onBack: () => void;
   onOpenCase: (testCaseId: Id<"testCases">) => void;
   onNewCase: () => void;
+  onOpenRun: (testRunId: Id<"testRuns">) => void;
 }) {
   const project = useQuery(api.projects.get, { projectId });
   const suite = useQuery(api.suites.get, { suiteId });
+  const members = useQuery(api.projects.listMembers, { projectId });
+  const report = useQuery(api.testRuns.suiteReport, { suiteId });
+  const assign = useMutation(api.testRuns.assignGoldenPath);
   const [type, setType] = useState<CaseType | "">("");
   const [priority, setPriority] = useState<CasePriority | "">("");
   const [status, setStatus] = useState<CaseStatus | "">("");
+  const [selected, setSelected] = useState<Id<"users">[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const assigneeKey = (suite?.assigneeIds ?? []).join(",");
+  useEffect(() => {
+    setSelected(assigneeKey ? (assigneeKey.split(",") as Id<"users">[]) : []);
+  }, [suiteId, assigneeKey]);
 
   const filterArgs = useMemo(
     () => ({
@@ -43,6 +58,27 @@ export function SuiteView({
 
   const cases = useQuery(api.testCases.listBySuite, filterArgs);
 
+  function togglePerson(userId: Id<"users">) {
+    setSelected((current) =>
+      current.includes(userId)
+        ? current.filter((id) => id !== userId)
+        : [...current, userId],
+    );
+  }
+
+  async function handleAssign(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await assign({ suiteId, userIds: selected });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not assign suite");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="stack">
       <div className="crumbs">
@@ -55,14 +91,94 @@ export function SuiteView({
 
       <div className="row spread">
         <div>
-          <h1>{suite?.name ?? "Suite"}</h1>
+          <div className="row">
+            <button type="button" className="btn secondary" onClick={onBack}>
+              Back
+            </button>
+            <h1>{suite?.name ?? "Suite"}</h1>
+          </div>
           <p className="muted" style={{ margin: "0.35rem 0 0" }}>
             {suite?.description || "Test cases in this suite"}
           </p>
+          {suite ? (
+            <p className="muted small" style={{ margin: "0.35rem 0 0" }}>
+              Created {formatWhen(suite.createdAt)}
+              {suite.creatorName ? ` by ${suite.creatorName}` : ""}
+            </p>
+          ) : null}
         </div>
         <button type="button" className="btn" onClick={onNewCase}>
           New case
         </button>
+      </div>
+
+      {error ? <div className="error">{error}</div> : null}
+
+      <form className="panel stack" onSubmit={handleAssign}>
+        <h2>Assign golden path</h2>
+        <p className="muted small" style={{ margin: 0 }}>
+          Each selected person gets a test run containing every case in this
+          suite. Open runs are reused; completed runs start a new cycle.
+        </p>
+        <div className="check-list">
+          {(members ?? []).map((member) => (
+            <label key={member.userId}>
+              <input
+                type="checkbox"
+                checked={selected.includes(member.userId)}
+                onChange={() => togglePerson(member.userId)}
+              />
+              <span>
+                {member.user?.name ?? member.user?.email ?? "Member"}
+                {member.user?.email ? (
+                  <span className="muted"> · {member.user.email}</span>
+                ) : null}
+              </span>
+            </label>
+          ))}
+        </div>
+        <div>
+          <button type="submit" className="btn" disabled={busy}>
+            {busy ? "Assigning…" : "Assign and collect results"}
+          </button>
+        </div>
+      </form>
+
+      <div className="panel stack">
+        <h2>Collected results</h2>
+        {report === undefined ? (
+          <p className="muted">Loading…</p>
+        ) : report === null || report.runs.length === 0 ? (
+          <div className="empty">
+            No one has been assigned this suite yet.
+          </div>
+        ) : (
+          <>
+            <ResultSummary summary={report.aggregate} />
+            <ul className="list">
+              {report.runs.map((run) => (
+                <li key={run._id}>
+                  <button
+                    type="button"
+                    className="list-item"
+                    onClick={() => onOpenRun(run._id)}
+                  >
+                    <div>
+                      <strong>{run.assignee?.name ?? run.assignee?.email ?? run.name}</strong>
+                      <div className="muted small">
+                        {formatLabel(run.status)} · {run.summary.passedPercent}% passed ·{" "}
+                        {run.summary.failedPercent}% failed
+                      </div>
+                    </div>
+                    <span className="badge">
+                      {run.summary.passed}/{run.summary.total}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
 
       <div className="panel row">
@@ -111,6 +227,7 @@ export function SuiteView({
       </div>
 
       <div className="panel stack">
+        <h2>Cases</h2>
         {cases === undefined ? (
           <p className="muted">Loading…</p>
         ) : cases.length === 0 ? (

@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { formatLabel } from "../lib/types";
+import { ResultSummary } from "./ResultSummary";
+import { formatLabel, formatWhen } from "../lib/types";
 
 export function ProjectView({
   projectId,
@@ -31,6 +32,7 @@ export function ProjectView({
   const [memberEmail, setMemberEmail] = useState("");
   const [runName, setRunName] = useState("");
   const [runSuiteId, setRunSuiteId] = useState<Id<"suites"> | "">("");
+  const [runAssigneeId, setRunAssigneeId] = useState<Id<"users"> | "">("");
   const [error, setError] = useState<string | null>(null);
 
   async function handleCreateSuite(e: FormEvent) {
@@ -64,6 +66,7 @@ export function ProjectView({
         projectId,
         name: runName,
         suiteId: runSuiteId || undefined,
+        assigneeId: runAssigneeId || undefined,
         testCaseIds:
           !runSuiteId && cases
             ? cases.map((c) => c._id)
@@ -95,7 +98,12 @@ export function ProjectView({
 
       <div className="row spread">
         <div>
-          <h1>{project.name}</h1>
+          <div className="row">
+            <button type="button" className="btn secondary" onClick={onBack}>
+              Back
+            </button>
+            <h1>{project.name}</h1>
+          </div>
           <p className="muted" style={{ margin: "0.35rem 0 0" }}>
             <span className="mono badge">{project.key}</span>{" "}
             {project.description}
@@ -147,7 +155,16 @@ export function ProjectView({
                 >
                   <div>
                     <strong>{suite.name}</strong>
-                    <div className="muted small">{suite.description}</div>
+                    <div className="muted small">
+                      Created {formatWhen(suite.createdAt)}
+                      {suite.creatorName ? ` by ${suite.creatorName}` : ""}
+                      {(suite.assigneeIds?.length ?? 0) > 0
+                        ? ` · ${suite.assigneeIds?.length} assigned`
+                        : ""}
+                    </div>
+                    {suite.description ? (
+                      <div className="muted small">{suite.description}</div>
+                    ) : null}
                   </div>
                 </button>
               </li>
@@ -185,6 +202,22 @@ export function ProjectView({
                 ))}
               </select>
             </label>
+            <label className="label">
+              Assign to
+              <select
+                value={runAssigneeId}
+                onChange={(e) =>
+                  setRunAssigneeId(e.target.value as Id<"users"> | "")
+                }
+              >
+                <option value="">Unassigned</option>
+                {(members ?? []).map((m) => (
+                  <option key={m.userId} value={m.userId}>
+                    {m.user?.name ?? m.user?.email ?? "Member"}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
           <div>
             <button type="submit" className="btn">
@@ -197,6 +230,30 @@ export function ProjectView({
         ) : runs.length === 0 ? (
           <div className="empty">No runs yet.</div>
         ) : (
+          <>
+          <ResultSummary
+            summary={(() => {
+              const totals = runs.reduce(
+                (sum, run) => ({
+                  total: sum.total + run.summary.total,
+                  passed: sum.passed + run.summary.passed,
+                  failed: sum.failed + run.summary.failed,
+                }),
+                { total: 0, passed: 0, failed: 0 },
+              );
+              return {
+                ...totals,
+                passedPercent:
+                  totals.total === 0
+                    ? 0
+                    : Math.round((totals.passed / totals.total) * 100),
+                failedPercent:
+                  totals.total === 0
+                    ? 0
+                    : Math.round((totals.failed / totals.total) * 100),
+              };
+            })()}
+          />
           <ul className="list">
             {runs.map((run) => (
               <li key={run._id}>
@@ -207,13 +264,19 @@ export function ProjectView({
                 >
                   <div>
                     <strong>{run.name}</strong>
-                    <div className="muted small">{run.description}</div>
+                    <div className="muted small">
+                      {run.assignee?.name ?? run.assignee?.email ?? "Unassigned"}
+                      {" · "}
+                      {run.summary.passedPercent}% passed ·{" "}
+                      {run.summary.failedPercent}% failed
+                    </div>
                   </div>
                   <span className="badge">{formatLabel(run.status)}</span>
                 </button>
               </li>
             ))}
           </ul>
+          </>
         )}
       </div>
 

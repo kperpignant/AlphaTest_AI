@@ -5,7 +5,9 @@ import type { Id } from "../../convex/_generated/dataModel";
 import {
   CASE_PRIORITIES,
   CASE_TYPES,
+  confirmPaidApi,
   formatLabel,
+  formatWhen,
   type CasePriority,
   type CaseType,
 } from "../lib/types";
@@ -69,6 +71,7 @@ export function CaseEditor({
       score: number;
     }>
   >([]);
+  const [similarCheckedAt, setSimilarCheckedAt] = useState<number | null>(null);
   const [similarNote, setSimilarNote] = useState<string | null>(null);
 
   function patch<K extends keyof Draft>(key: K, value: Draft[K]) {
@@ -105,6 +108,13 @@ export function CaseEditor({
   }
 
   async function handleSimilar() {
+    if (
+      !confirmPaidApi(
+        "Similar cases searches with your OpenAI embeddings key",
+      )
+    ) {
+      return;
+    }
     setSimilarNote(null);
     try {
       const result = await findSimilar({
@@ -115,11 +125,11 @@ export function CaseEditor({
         description: draft.description || undefined,
       });
       if (!result.ok) {
-        setSimilar([]);
         setSimilarNote(result.reason);
         return;
       }
       setSimilar(result.matches);
+      setSimilarCheckedAt(result.checkedAt);
       if (result.matches.length === 0) {
         setSimilarNote("No similar cases found.");
       }
@@ -162,10 +172,12 @@ export function CaseEditor({
   return (
     <div className="stack">
       <div className="row spread">
-        <h1>New test case</h1>
-        <button type="button" className="btn ghost" onClick={onCancel}>
-          Cancel
-        </button>
+        <div className="row">
+          <button type="button" className="btn secondary" onClick={onCancel}>
+            Back
+          </button>
+          <h1>New test case</h1>
+        </div>
       </div>
 
       <div className="ai-box stack">
@@ -334,17 +346,24 @@ export function CaseEditor({
         </div>
 
         {similarNote ? <p className="muted small">{similarNote}</p> : null}
-        {similar.length > 0 ? (
-          <ul className="list">
-            {similar.map((m) => (
-              <li key={m.testCaseId} className="row spread">
-                <span>{m.title}</span>
-                <span className="badge">
-                  {formatLabel(m.status)} · {(m.score * 100).toFixed(0)}%
-                </span>
-              </li>
-            ))}
-          </ul>
+        {similarCheckedAt ? (
+          <div className="stack">
+            <span className="muted small">
+              As of {formatWhen(similarCheckedAt)}
+            </span>
+            {similar.length > 0 ? (
+              <ul className="list">
+                {similar.map((m) => (
+                  <li key={m.testCaseId} className="row spread">
+                    <span>{m.title}</span>
+                    <span className="badge">
+                      {formatLabel(m.status)} · {(m.score * 100).toFixed(0)}%
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
         ) : null}
 
         {error ? <div className="error">{error}</div> : null}
