@@ -115,27 +115,34 @@ export function SuiteView({
       {error ? <div className="error">{error}</div> : null}
 
       <form className="panel stack" onSubmit={handleAssign}>
-        <h2>Assign golden path</h2>
+        <h2>Assign this suite</h2>
         <p className="muted small" style={{ margin: 0 }}>
-          Each selected person gets a test run containing every case in this
-          suite. Open runs are reused; completed runs start a new cycle.
+          Pick the people who should run this suite. Each person gets their own
+          test run with every case; their results are collected below.
         </p>
-        <div className="check-list">
-          {(members ?? []).map((member) => (
-            <label key={member.userId}>
-              <input
-                type="checkbox"
-                checked={selected.includes(member.userId)}
-                onChange={() => togglePerson(member.userId)}
-              />
-              <span>
-                {member.user?.name ?? member.user?.email ?? "Member"}
-                {member.user?.email ? (
-                  <span className="muted"> · {member.user.email}</span>
+        <div className="person-picker">
+          {(members ?? []).map((member) => {
+            const isSelected = selected.includes(member.userId);
+            const name = member.user?.name ?? member.user?.email ?? "Member";
+            const email = member.user?.name ? member.user.email : undefined;
+            return (
+              <button
+                key={member.userId}
+                type="button"
+                className={`person-chip${isSelected ? " selected" : ""}`}
+                aria-pressed={isSelected}
+                onClick={() => togglePerson(member.userId)}
+              >
+                <span className="person-chip-title">
+                  {isSelected ? "✓ " : ""}
+                  {name}
+                </span>
+                {email ? (
+                  <span className="person-chip-email muted small">{email}</span>
                 ) : null}
-              </span>
-            </label>
-          ))}
+              </button>
+            );
+          })}
         </div>
         <div>
           <button type="submit" className="btn" disabled={busy}>
