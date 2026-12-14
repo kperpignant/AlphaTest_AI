@@ -99,13 +99,20 @@ npx convex deploy --cmd "npm run build" --cmd-url-env-var-name VITE_CONVEX_URL
 
 Every GitHub push that triggers a Vercel deploy also pushes the backend. No separate `npx convex deploy` is needed for production.
 
-### 3. Convex auth for production
+### 3. Convex auth (required for deploy)
 
-On the Convex deployment that `VITE_CONVEX_URL` points at:
+`convex/auth.config.ts` requires `CLERK_JWT_ISSUER_DOMAIN` on every Convex deployment. Without it, `npx convex deploy` fails after the Vite build with:
+
+`Environment variable CLERK_JWT_ISSUER_DOMAIN is used in auth config file but its value was not set.`
+
+Set it on production and as a **preview default** (so each Vercel preview deployment inherits it):
 
 ```bash
-npx convex env set CLERK_JWT_ISSUER_DOMAIN https://your-instance.clerk.accounts.dev
+npx convex env set CLERK_JWT_ISSUER_DOMAIN https://your-instance.clerk.accounts.dev --prod
+npx convex env default set CLERK_JWT_ISSUER_DOMAIN https://your-instance.clerk.accounts.dev --type preview
 ```
+
+Use your Clerk Frontend API URL (e.g. `https://outgoing-tetra-7120.clerk.accounts.dev`).
 
 Do **not** set a shared `OPENROUTER_API_KEY` — users bring their own keys in Settings.
 
