@@ -46,6 +46,10 @@ export default defineSchema({
     image: v.optional(v.string()),
     email: v.optional(v.string()),
     emailVerificationTime: v.optional(v.number()),
+    /** App-wide role. Missing treated as member. */
+    appRole: v.optional(
+      v.union(v.literal("super_admin"), v.literal("member")),
+    ),
     /** Per-user OpenRouter key. Never return to clients. */
     openRouterApiKey: v.optional(v.string()),
     /** Per-user OpenAI key for embeddings. Never return to clients. */
@@ -61,11 +65,15 @@ export default defineSchema({
     createdById: v.id("users"),
     createdAt: v.number(),
     archivedAt: v.optional(v.number()),
+    /** When true, AI authoring / similarity / failure assist are hidden. */
+    aiToolsHidden: v.optional(v.boolean()),
   }).index("by_key", ["key"]),
 
   projectMembers: defineTable({
     projectId: v.id("projects"),
     userId: v.id("users"),
+    /** Missing treated as member for legacy rows. */
+    role: v.optional(v.union(v.literal("admin"), v.literal("member"))),
     createdAt: v.number(),
   })
     .index("by_project", ["projectId"])

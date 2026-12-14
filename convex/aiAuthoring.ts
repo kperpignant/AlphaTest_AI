@@ -24,7 +24,7 @@ export const draftCase = action({
   },
   handler: async (ctx, args) => {
     const userId = await requireAllowedActionUser(ctx);
-    await ctx.runQuery(internal.testCases.assertProjectAccess, {
+    await ctx.runQuery(internal.testCases.assertProjectAiAllowed, {
       projectId: args.projectId,
     });
 

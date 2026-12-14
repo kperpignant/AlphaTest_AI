@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internalQuery, mutation, query } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import {
+  isSuperAdmin,
   requireAllowedUser,
   requireProjectAccess,
   toPublicUser,
@@ -57,6 +58,7 @@ export const current = query({
         name: identity.name ?? undefined,
         image: identity.pictureUrl ?? undefined,
         email: identity.email ?? undefined,
+        isSuperAdmin: false,
         hasOpenRouterApiKey: false,
         hasOpenaiApiKey: false,
       };
@@ -65,6 +67,7 @@ export const current = query({
     return {
       pendingProfile: false as const,
       ...toPublicUser(user),
+      isSuperAdmin: isSuperAdmin(user),
     };
   },
 });

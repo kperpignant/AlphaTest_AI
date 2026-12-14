@@ -34,12 +34,17 @@ export function SuiteView({
   const members = useQuery(api.projects.listMembers, { projectId });
   const report = useQuery(api.testRuns.suiteReport, { suiteId });
   const assign = useMutation(api.testRuns.assignGoldenPath);
+  const updateSuite = useMutation(api.suites.update);
+  const removeSuite = useMutation(api.suites.remove);
   const [type, setType] = useState<CaseType | "">("");
   const [priority, setPriority] = useState<CasePriority | "">("");
   const [status, setStatus] = useState<CaseStatus | "">("");
   const [selected, setSelected] = useState<Id<"users">[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editingMeta, setEditingMeta] = useState(false);
+  const [suiteName, setSuiteName] = useState("");
+  const [suiteDescription, setSuiteDescription] = useState("");
 
   const assigneeKey = (suite?.assigneeIds ?? []).join(",");
   useEffect(() => {
@@ -79,6 +84,21 @@ export function SuiteView({
     }
   }
 
+  async function handleRename(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await updateSuite({
+        suiteId,
+        name: suiteName,
+        description: suiteDescription,
+      });
+      setEditingMeta(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not rename suite");
+    }
+  }
+
   return (
     <div className="stack">
       <div className="crumbs">
@@ -107,12 +127,76 @@ export function SuiteView({
             </p>
           ) : null}
         </div>
-        <button type="button" className="btn" onClick={onNewCase}>
-          New case
-        </button>
+        <div className="row">
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() => {
+              setSuiteName(suite?.name ?? "");
+              setSuiteDescription(suite?.description ?? "");
+              setEditingMeta(true);
+            }}
+          >
+            Rename
+          </button>
+          <button
+            type="button"
+            className="btn danger"
+            onClick={() => {
+              if (
+                !window.confirm(
+                  `Delete suite “${suite?.name ?? ""}”? This permanently removes all cases, attachments, and suite runs. This cannot be undone.`,
+                )
+              ) {
+                return;
+              }
+              void removeSuite({ suiteId })
+                .then(onBack)
+                .catch((err: Error) => setError(err.message));
+            }}
+          >
+            Delete
+          </button>
+          <button type="button" className="btn" onClick={onNewCase}>
+            New case
+          </button>
+        </div>
       </div>
 
       {error ? <div className="error">{error}</div> : null}
+
+      {editingMeta ? (
+        <form className="panel stack" onSubmit={handleRename}>
+          <h2>Rename suite</h2>
+          <label className="label">
+            Name
+            <input
+              value={suiteName}
+              onChange={(e) => setSuiteName(e.target.value)}
+              required
+            />
+          </label>
+          <label className="label">
+            Description
+            <textarea
+              value={suiteDescription}
+              onChange={(e) => setSuiteDescription(e.target.value)}
+            />
+          </label>
+          <div className="row">
+            <button type="submit" className="btn">
+              Save
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => setEditingMeta(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : null}
 
       <form className="panel stack" onSubmit={handleAssign}>
         <h2>Assign this suite</h2>

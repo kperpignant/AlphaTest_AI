@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { AttachmentLightbox } from "./AttachmentLightbox";
 import {
   CASE_PRIORITIES,
   CASE_STATUSES,
@@ -14,6 +15,10 @@ import {
   type CaseType,
 } from "../lib/types";
 
+function isImageContentType(contentType: string | undefined) {
+  return Boolean(contentType?.toLowerCase().startsWith("image/"));
+}
+
 export function CaseDetail({
   projectId,
   testCaseId,
@@ -24,6 +29,7 @@ export function CaseDetail({
   testCaseId: Id<"testCases">;
   onBack: () => void;
 }) {
+  const project = useQuery(api.projects.get, { projectId });
   const testCase = useQuery(api.testCases.get, { testCaseId });
   const attachments = useQuery(api.attachments.listByCase, { testCaseId });
   const members = useQuery(api.users.listForProject, { projectId });
@@ -37,6 +43,11 @@ export function CaseDetail({
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [similarBusy, setSimilarBusy] = useState(false);
+  const [lightbox, setLightbox] = useState<{
+    src: string;
+    alt: string;
+  } | null>(null);
+  const aiHidden = Boolean(project?.aiToolsHidden);
   const [form, setForm] = useState<{
     title: string;
     description: string;
@@ -192,14 +203,16 @@ export function CaseDetail({
           </div>
         </div>
         <div className="row">
-          <button
-            type="button"
-            className="btn secondary"
-            disabled={similarBusy}
-            onClick={() => void handleSimilar()}
-          >
-            {similarBusy ? "Searching…" : "Similar cases"}
-          </button>
+          {!aiHidden ? (
+            <button
+              type="button"
+              className="btn secondary"
+              disabled={similarBusy}
+              onClick={() => void handleSimilar()}
+            >
+              {similarBusy ? "Searching…" : "Similar cases"}
+            </button>
+          ) : null}
           {editing ? null : (
             <button
               type="button"
@@ -405,7 +418,7 @@ export function CaseDetail({
         </div>
       )}
 
-      {testCase.similarSearch ? (
+      {!aiHidden && testCase.similarSearch ? (
         <div className="panel stack">
           <div className="row spread">
             <h2>Similar cases</h2>
@@ -441,27 +454,57 @@ export function CaseDetail({
           }}
         />
         <ul className="list">
-          {(attachments ?? []).map((att) => (
-            <li key={att._id} className="row spread">
-              <a href={att.url ?? "#"} target="_blank" rel="noreferrer">
-                {att.fileName}
-              </a>
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => {
-                  if (!window.confirm(`Remove attachment “${att.fileName}”?`)) {
-                    return;
-                  }
-                  void removeAttachment({ attachmentId: att._id });
-                }}
-              >
-                Remove
-              </button>
-            </li>
-          ))}
+          {(attachments ?? []).map((att) => {
+            const isImage = isImageContentType(att.contentType);
+            return (
+              <li key={att._id} className="row spread attachment-row">
+                {isImage && att.url ? (
+                  <button
+                    type="button"
+                    className="attachment-thumb-btn"
+                    onClick={() =>
+                      setLightbox({ src: att.url!, alt: att.fileName })
+                    }
+                  >
+                    <img
+                      src={att.url}
+                      alt={att.fileName}
+                      className="attachment-thumb"
+                    />
+                    <span>{att.fileName}</span>
+                  </button>
+                ) : (
+                  <a href={att.url ?? "#"} target="_blank" rel="noreferrer">
+                    {att.fileName}
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => {
+                    if (
+                      !window.confirm(`Remove attachment “${att.fileName}”?`)
+                    ) {
+                      return;
+                    }
+                    void removeAttachment({ attachmentId: att._id });
+                  }}
+                >
+                  Remove
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </div>
+
+      {lightbox ? (
+        <AttachmentLightbox
+          src={lightbox.src}
+          alt={lightbox.alt}
+          onClose={() => setLightbox(null)}
+        />
+      ) : null}
     </div>
   );
 }

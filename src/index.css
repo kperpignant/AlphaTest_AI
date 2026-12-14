@@ -270,7 +270,17 @@ textarea:focus {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.35rem;
+}
+
+.list > li:nth-child(odd) .list-item,
+.list > li:nth-child(odd).row {
+  background: #ffffff;
+}
+
+.list > li:nth-child(even) .list-item,
+.list > li:nth-child(even).row {
+  background: #eef3f5;
 }
 
 .list-item {
@@ -279,17 +289,80 @@ textarea:focus {
   gap: 1rem;
   align-items: flex-start;
   padding: 0.85rem 1rem;
-  border: 1px solid var(--border);
+  border: 1px solid #b8c5cc;
   border-radius: 8px;
   background: #fff;
+  color: var(--text);
   cursor: pointer;
   text-align: left;
   width: 100%;
 }
 
+.list-item strong {
+  color: #102027;
+}
+
 .list-item:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  background: #f8fffd;
+  border-color: color-mix(in srgb, var(--accent) 55%, #8aa0aa);
+  background: #e6f7f3;
+}
+
+.attachment-row {
+  align-items: center;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid #b8c5cc;
+  border-radius: 8px;
+}
+
+.attachment-thumb-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+
+.attachment-thumb {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid #b8c5cc;
+  background: #fff;
+}
+
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgb(16 32 39 / 72%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.lightbox-content {
+  background: var(--bg-elevated);
+  border-radius: var(--radius);
+  padding: 1rem;
+  max-width: min(960px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  box-shadow: var(--shadow);
+}
+
+.lightbox-image {
+  display: block;
+  max-width: 100%;
+  max-height: 75vh;
+  margin: 0 auto;
+  border-radius: 6px;
 }
 
 .grid-2 {

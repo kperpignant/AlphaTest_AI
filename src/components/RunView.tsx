@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -24,18 +24,26 @@ export function RunView({
   onBack: () => void;
 }) {
   const data = useQuery(api.testRuns.getWithResults, { testRunId });
+  const project = useQuery(
+    api.projects.get,
+    data ? { projectId: data.run.projectId } : "skip",
+  );
   const members = useQuery(
     api.users.listForProject,
     data ? { projectId: data.run.projectId } : "skip",
   );
   const setResultStatus = useMutation(api.testRuns.setResultStatus);
   const setAssignee = useMutation(api.testRuns.setAssignee);
+  const updateRun = useMutation(api.testRuns.update);
   const regenerate = useAction(api.aiFailureAssist.regenerate);
   const me = useQuery(api.users.current);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [actual, setActual] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [editingMeta, setEditingMeta] = useState(false);
+  const [runName, setRunName] = useState("");
+  const [runDescription, setRunDescription] = useState("");
 
   if (data === undefined) {
     return <div className="panel muted">Loading run…</div>;
@@ -45,6 +53,7 @@ export function RunView({
   }
 
   const { run, results } = data;
+  const aiHidden = Boolean(project?.aiToolsHidden);
 
   async function updateResult(
     resultId: Id<"testRunResults">,
@@ -63,6 +72,21 @@ export function RunView({
       setError(err instanceof Error ? err.message : "Could not update result");
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function handleRename(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await updateRun({
+        testRunId,
+        name: runName,
+        description: runDescription,
+      });
+      setEditingMeta(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not rename run");
     }
   }
 
@@ -88,8 +112,54 @@ export function RunView({
             {run.description}
           </p>
         </div>
-        <span className="badge accent">{formatLabel(run.status)}</span>
+        <div className="row">
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() => {
+              setRunName(run.name);
+              setRunDescription(run.description ?? "");
+              setEditingMeta(true);
+            }}
+          >
+            Rename
+          </button>
+          <span className="badge accent">{formatLabel(run.status)}</span>
+        </div>
       </div>
+
+      {editingMeta ? (
+        <form className="panel stack" onSubmit={handleRename}>
+          <h2>Rename run</h2>
+          <label className="label">
+            Name
+            <input
+              value={runName}
+              onChange={(e) => setRunName(e.target.value)}
+              required
+            />
+          </label>
+          <label className="label">
+            Description
+            <textarea
+              value={runDescription}
+              onChange={(e) => setRunDescription(e.target.value)}
+            />
+          </label>
+          <div className="row">
+            <button type="submit" className="btn">
+              Save
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => setEditingMeta(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : null}
 
       <div className="panel stack">
         <ResultSummary summary={run.summary} />
@@ -205,7 +275,7 @@ export function RunView({
               ))}
             </div>
 
-            {result.status === "failed" ? (
+            {!aiHidden && result.status === "failed" ? (
               <div className="ai-box stack">
                 <div className="row spread">
                   <strong>Failure assist</strong>

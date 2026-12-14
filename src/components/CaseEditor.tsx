@@ -55,7 +55,9 @@ export function CaseEditor({
   const draftCase = useAction(api.aiAuthoring.draftCase);
   const findSimilar = useAction(api.aiSimilarity.findSimilar);
   const me = useQuery(api.users.current);
+  const project = useQuery(api.projects.get, { projectId });
   const members = useQuery(api.users.listForProject, { projectId });
+  const aiHidden = Boolean(project?.aiToolsHidden);
 
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [aiPrompt, setAiPrompt] = useState("");
@@ -180,32 +182,34 @@ export function CaseEditor({
         </div>
       </div>
 
-      <div className="ai-box stack">
-        <div className="row spread">
-          <strong>Generate with AI</strong>
-          {!me?.hasOpenRouterApiKey ? (
-            <span className="badge warn">Add OpenRouter key in Settings</span>
-          ) : null}
+      {!aiHidden ? (
+        <div className="ai-box stack">
+          <div className="row spread">
+            <strong>Generate with AI</strong>
+            {!me?.hasOpenRouterApiKey ? (
+              <span className="badge warn">Add OpenRouter key in Settings</span>
+            ) : null}
+          </div>
+          <label className="label">
+            What should this case cover?
+            <textarea
+              value={aiPrompt}
+              onChange={(e) => setAiPrompt(e.target.value)}
+              placeholder="Verify guest checkout with invalid credit card on /checkout"
+            />
+          </label>
+          <div>
+            <button
+              type="button"
+              className="btn secondary"
+              disabled={aiBusy || !aiPrompt.trim() || !me?.hasOpenRouterApiKey}
+              onClick={() => void handleAiDraft()}
+            >
+              {aiBusy ? "Generating…" : "Draft case"}
+            </button>
+          </div>
         </div>
-        <label className="label">
-          What should this case cover?
-          <textarea
-            value={aiPrompt}
-            onChange={(e) => setAiPrompt(e.target.value)}
-            placeholder="Verify guest checkout with invalid credit card on /checkout"
-          />
-        </label>
-        <div>
-          <button
-            type="button"
-            className="btn secondary"
-            disabled={aiBusy || !aiPrompt.trim() || !me?.hasOpenRouterApiKey}
-            onClick={() => void handleAiDraft()}
-          >
-            {aiBusy ? "Generating…" : "Draft case"}
-          </button>
-        </div>
-      </div>
+      ) : null}
 
       <form className="panel stack" onSubmit={handleSave}>
         <div className="grid-2">
@@ -332,21 +336,25 @@ export function CaseEditor({
         </div>
 
         <div className="row">
-          <button
-            type="button"
-            className="btn secondary"
-            onClick={() => void handleSimilar()}
-            disabled={!draft.title.trim() || !draft.steps.trim()}
-          >
-            Check similar cases
-          </button>
+          {!aiHidden ? (
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => void handleSimilar()}
+              disabled={!draft.title.trim() || !draft.steps.trim()}
+            >
+              Check similar cases
+            </button>
+          ) : null}
           <button type="submit" className="btn" disabled={busy}>
             Save case
           </button>
         </div>
 
-        {similarNote ? <p className="muted small">{similarNote}</p> : null}
-        {similarCheckedAt ? (
+        {!aiHidden && similarNote ? (
+          <p className="muted small">{similarNote}</p>
+        ) : null}
+        {!aiHidden && similarCheckedAt ? (
           <div className="stack">
             <span className="muted small">
               As of {formatWhen(similarCheckedAt)}

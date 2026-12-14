@@ -43,6 +43,22 @@ export const generate = internalAction({
       return;
     }
 
+    try {
+      await ctx.runQuery(internal.testCases.assertProjectAiFlag, {
+        projectId: payload.result.projectId,
+      });
+    } catch (e) {
+      await ctx.runMutation(internal.testRuns.patchAiFailure, {
+        resultId,
+        aiFailureAssist: {
+          status: "failed",
+          errorMessage:
+            e instanceof Error ? e.message : "AI tools are disabled.",
+        },
+      });
+      return;
+    }
+
     const { result, testCase } = payload;
 
     try {
@@ -111,7 +127,7 @@ export const regenerate = action({
       resultId,
     });
     if (!payload?.result) throw new Error("Result not found.");
-    await ctx.runQuery(internal.testCases.assertProjectAccess, {
+    await ctx.runQuery(internal.testCases.assertProjectAiAllowed, {
       projectId: payload.result.projectId,
     });
 

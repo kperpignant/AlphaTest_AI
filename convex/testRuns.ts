@@ -287,6 +287,33 @@ export const create = mutation({
   },
 });
 
+export const update = mutation({
+  args: {
+    testRunId: v.id("testRuns"),
+    name: v.optional(v.string()),
+    description: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const run = await ctx.db.get(args.testRunId);
+    if (!run) throw new Error("Run not found.");
+    await requireProjectAccess(ctx, run.projectId);
+    const patch: {
+      name?: string;
+      description?: string;
+      updatedAt: number;
+    } = { updatedAt: Date.now() };
+    if (args.name !== undefined) {
+      const name = args.name.trim();
+      if (!name) throw new Error("Run name is required.");
+      patch.name = name;
+    }
+    if (args.description !== undefined) {
+      patch.description = args.description.trim() || undefined;
+    }
+    await ctx.db.patch(args.testRunId, patch);
+  },
+});
+
 export const setAssignee = mutation({
   args: {
     testRunId: v.id("testRuns"),
@@ -413,8 +440,9 @@ export const setResultStatus = mutation({
     });
 
     if (args.status === "failed") {
+      const project = await ctx.db.get(result.projectId);
       const keys = await ctx.db.get(user._id);
-      if (keys?.openRouterApiKey) {
+      if (keys?.openRouterApiKey && !project?.aiToolsHidden) {
         await ctx.scheduler.runAfter(0, internal.aiFailureAssist.generate, {
           resultId: args.resultId,
           triggeredByUserId: user._id,

@@ -1,9 +1,16 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import type { MutationCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import {
+  isProjectAdmin,
+  isSuperAdmin,
+  memberRole,
   normalizeEmail,
   requireAllowedUser,
   requireProjectAccess,
+  requireProjectAdmin,
+  requireSuperAdmin,
   toPublicUser,
 } from "./security";
 
@@ -13,6 +20,60 @@ function slugifyKey(name: string): string {
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, "")
     .slice(0, 8);
+}
+
+async function cascadeDeleteProject(
+  ctx: MutationCtx,
+  projectId: Id<"projects">,
+) {
+  const cases = await ctx.db
+    .query("testCases")
+    .withIndex("by_project", (q) => q.eq("projectId", projectId))
+    .collect();
+  for (const testCase of cases) {
+    const attachments = await ctx.db
+      .query("attachments")
+      .withIndex("by_case", (q) => q.eq("testCaseId", testCase._id))
+      .collect();
+    for (const att of attachments) {
+      await ctx.storage.delete(att.storageId);
+      await ctx.db.delete(att._id);
+    }
+    await ctx.db.delete(testCase._id);
+  }
+
+  const runs = await ctx.db
+    .query("testRuns")
+    .withIndex("by_project", (q) => q.eq("projectId", projectId))
+    .collect();
+  for (const run of runs) {
+    const results = await ctx.db
+      .query("testRunResults")
+      .withIndex("by_run", (q) => q.eq("testRunId", run._id))
+      .collect();
+    for (const result of results) {
+      await ctx.db.delete(result._id);
+    }
+    await ctx.db.delete(run._id);
+  }
+
+  const suites = await ctx.db
+    .query("suites")
+    .withIndex("by_project", (q) => q.eq("projectId", projectId))
+    .collect();
+  for (const suite of suites) {
+    await ctx.db.delete(suite._id);
+  }
+
+  const members = await ctx.db
+    .query("projectMembers")
+    .withIndex("by_project", (q) => q.eq("projectId", projectId))
+    .collect();
+  for (const member of members) {
+    await ctx.db.delete(member._id);
+  }
+
+  await ctx.db.delete(projectId);
 }
 
 export const listMine = query({
@@ -29,6 +90,18 @@ export const listMine = query({
       .unique();
     if (!user) return [];
 
+    if (isSuperAdmin(user)) {
+      const all = await ctx.db.query("projects").collect();
+      return all
+        .filter((p) => !p.archivedAt)
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map((p) => ({
+          ...p,
+          isProjectAdmin: true,
+          aiToolsHidden: Boolean(p.aiToolsHidden),
+        }));
+    }
+
     const memberships = await ctx.db
       .query("projectMembers")
       .withIndex("by_user", (q) => q.eq("userId", user._id))
@@ -38,7 +111,11 @@ export const listMine = query({
       memberships.map(async (m) => {
         const project = await ctx.db.get(m.projectId);
         if (!project || project.archivedAt) return null;
-        return project;
+        return {
+          ...project,
+          isProjectAdmin: await isProjectAdmin(ctx, user, project._id),
+          aiToolsHidden: Boolean(project.aiToolsHidden),
+        };
       }),
     );
     return projects
@@ -50,8 +127,14 @@ export const listMine = query({
 export const get = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
-    await requireProjectAccess(ctx, projectId);
-    return await ctx.db.get(projectId);
+    const user = await requireProjectAccess(ctx, projectId);
+    const project = await ctx.db.get(projectId);
+    if (!project) return null;
+    return {
+      ...project,
+      isProjectAdmin: await isProjectAdmin(ctx, user, projectId),
+      aiToolsHidden: Boolean(project.aiToolsHidden),
+    };
   },
 });
 
@@ -86,6 +169,7 @@ export const create = mutation({
     await ctx.db.insert("projectMembers", {
       projectId,
       userId: user._id,
+      role: "admin",
       createdAt: now,
     });
     return projectId;
@@ -113,16 +197,30 @@ export const update = mutation({
   },
 });
 
+export const setAiToolsHidden = mutation({
+  args: {
+    projectId: v.id("projects"),
+    hidden: v.boolean(),
+  },
+  handler: async (ctx, { projectId, hidden }) => {
+    await requireProjectAdmin(ctx, projectId);
+    await ctx.db.patch(projectId, { aiToolsHidden: hidden });
+  },
+});
+
 export const archive = mutation({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
-    const user = await requireProjectAccess(ctx, projectId);
-    const project = await ctx.db.get(projectId);
-    if (!project) throw new Error("Project not found.");
-    if (project.createdById !== user._id) {
-      throw new Error("Only the project creator can archive it.");
-    }
+    await requireProjectAdmin(ctx, projectId);
     await ctx.db.patch(projectId, { archivedAt: Date.now() });
+  },
+});
+
+export const remove = mutation({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }) => {
+    await requireProjectAdmin(ctx, projectId);
+    await cascadeDeleteProject(ctx, projectId);
   },
 });
 
@@ -130,6 +228,7 @@ export const listMembers = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
     await requireProjectAccess(ctx, projectId);
+    const project = await ctx.db.get(projectId);
     const members = await ctx.db
       .query("projectMembers")
       .withIndex("by_project", (q) => q.eq("projectId", projectId))
@@ -141,6 +240,7 @@ export const listMembers = query({
           membershipId: m._id,
           userId: m.userId,
           createdAt: m.createdAt,
+          role: memberRole(m, project),
           user: user ? toPublicUser(user) : null,
         };
       }),
@@ -179,8 +279,47 @@ export const addMemberByEmail = mutation({
     return await ctx.db.insert("projectMembers", {
       projectId: args.projectId,
       userId: invitee._id,
+      role: "member",
       createdAt: Date.now(),
     });
+  },
+});
+
+export const setMemberRole = mutation({
+  args: {
+    projectId: v.id("projects"),
+    userId: v.id("users"),
+    role: v.union(v.literal("admin"), v.literal("member")),
+  },
+  handler: async (ctx, args) => {
+    await requireSuperAdmin(ctx);
+    const project = await ctx.db.get(args.projectId);
+    if (!project) throw new Error("Project not found.");
+
+    const membership = await ctx.db
+      .query("projectMembers")
+      .withIndex("by_project_and_user", (q) =>
+        q.eq("projectId", args.projectId).eq("userId", args.userId),
+      )
+      .first();
+    if (!membership) {
+      throw new Error("That user is not a member of this project.");
+    }
+
+    if (args.role === "member") {
+      const members = await ctx.db
+        .query("projectMembers")
+        .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
+        .collect();
+      const adminCount = members.filter(
+        (m) => memberRole(m, project) === "admin",
+      ).length;
+      if (memberRole(membership, project) === "admin" && adminCount <= 1) {
+        throw new Error("Cannot demote the last project admin.");
+      }
+    }
+
+    await ctx.db.patch(membership._id, { role: args.role });
   },
 });
 
@@ -196,8 +335,9 @@ export const removeMember = mutation({
     if (args.userId === project.createdById) {
       throw new Error("Cannot remove the project creator.");
     }
-    if (actor._id !== project.createdById && actor._id !== args.userId) {
-      throw new Error("Only the creator can remove other members.");
+    const actorIsAdmin = await isProjectAdmin(ctx, actor, args.projectId);
+    if (!actorIsAdmin && actor._id !== args.userId) {
+      throw new Error("Only a project admin can remove other members.");
     }
     const membership = await ctx.db
       .query("projectMembers")
@@ -206,6 +346,18 @@ export const removeMember = mutation({
       )
       .first();
     if (membership) {
+      if (memberRole(membership, project) === "admin") {
+        const members = await ctx.db
+          .query("projectMembers")
+          .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
+          .collect();
+        const adminCount = members.filter(
+          (m) => memberRole(m, project) === "admin",
+        ).length;
+        if (adminCount <= 1) {
+          throw new Error("Cannot remove the last project admin.");
+        }
+      }
       await ctx.db.delete(membership._id);
     }
   },

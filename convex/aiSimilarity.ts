@@ -36,7 +36,7 @@ export const findSimilar = action({
     | { ok: false; reason: string; matches: [] }
   > => {
     const userId = await requireAllowedActionUser(ctx);
-    await ctx.runQuery(internal.testCases.assertProjectAccess, {
+    await ctx.runQuery(internal.testCases.assertProjectAiAllowed, {
       projectId: args.projectId,
     });
 

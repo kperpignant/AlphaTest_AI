@@ -21,12 +21,16 @@ export function ProjectView({
   const members = useQuery(api.projects.listMembers, { projectId });
   const runs = useQuery(api.testRuns.listByProject, { projectId });
   const cases = useQuery(api.testCases.listByProject, { projectId });
+  const me = useQuery(api.users.current);
 
   const createSuite = useMutation(api.suites.create);
   const addMember = useMutation(api.projects.addMemberByEmail);
   const removeMember = useMutation(api.projects.removeMember);
+  const setMemberRole = useMutation(api.projects.setMemberRole);
+  const setAiToolsHidden = useMutation(api.projects.setAiToolsHidden);
   const createRun = useMutation(api.testRuns.create);
   const archive = useMutation(api.projects.archive);
+  const removeProject = useMutation(api.projects.remove);
 
   const [suiteName, setSuiteName] = useState("");
   const [memberEmail, setMemberEmail] = useState("");
@@ -86,6 +90,9 @@ export function ProjectView({
     return <div className="error">Project not found or access denied.</div>;
   }
 
+  const isAdmin = Boolean(project.isProjectAdmin);
+  const isSuper = Boolean(me && "isSuperAdmin" in me && me.isSuperAdmin);
+
   return (
     <div className="stack">
       <div className="crumbs">
@@ -109,20 +116,68 @@ export function ProjectView({
             {project.description}
           </p>
         </div>
-        <button
-          type="button"
-          className="btn secondary"
-          onClick={() =>
-            void archive({ projectId }).then(onBack).catch((err: Error) =>
-              setError(err.message),
-            )
-          }
-        >
-          Archive
-        </button>
+        {isAdmin ? (
+          <div className="row">
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() =>
+                void archive({ projectId }).then(onBack).catch((err: Error) =>
+                  setError(err.message),
+                )
+              }
+            >
+              Archive
+            </button>
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => {
+                if (
+                  !window.confirm(
+                    `Delete project “${project.name}”? This permanently removes suites, cases, attachments, and runs. This cannot be undone.`,
+                  )
+                ) {
+                  return;
+                }
+                void removeProject({ projectId })
+                  .then(onBack)
+                  .catch((err: Error) => setError(err.message));
+              }}
+            >
+              Delete project
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {error ? <div className="error">{error}</div> : null}
+
+      {isAdmin ? (
+        <div className="panel stack">
+          <h2>Project settings</h2>
+          <label className="row" style={{ gap: "0.75rem", cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={Boolean(project.aiToolsHidden)}
+              onChange={(e) => {
+                setError(null);
+                void setAiToolsHidden({
+                  projectId,
+                  hidden: e.target.checked,
+                }).catch((err: Error) => setError(err.message));
+              }}
+            />
+            <span>
+              Hide AI tools
+              <div className="muted small">
+                Hides Generate with AI, similar cases, and failure assist for
+                everyone in this project.
+              </div>
+            </span>
+          </label>
+        </div>
+      ) : null}
 
       <div className="panel stack">
         <h2>Suites</h2>
@@ -307,19 +362,45 @@ export function ProjectView({
                 <strong>{m.user?.name ?? "User"}</strong>
                 <div className="muted small">{m.user?.email}</div>
               </div>
-              {m.userId !== project.createdById ? (
-                <button
-                  type="button"
-                  className="btn ghost"
-                  onClick={() =>
-                    void removeMember({ projectId, userId: m.userId })
-                  }
-                >
-                  Remove
-                </button>
-              ) : (
-                <span className="badge accent">creator</span>
-              )}
+              <div className="row">
+                {isSuper ? (
+                  <select
+                    value={m.role}
+                    aria-label={`Role for ${m.user?.email ?? "member"}`}
+                    onChange={(e) => {
+                      const role = e.target.value as "admin" | "member";
+                      setError(null);
+                      void setMemberRole({
+                        projectId,
+                        userId: m.userId,
+                        role,
+                      }).catch((err: Error) => setError(err.message));
+                    }}
+                  >
+                    <option value="admin">Admin</option>
+                    <option value="member">Member</option>
+                  </select>
+                ) : (
+                  <span className="badge">
+                    {m.role === "admin" ? "admin" : "member"}
+                  </span>
+                )}
+                {m.userId === project.createdById ? (
+                  <span className="badge accent">creator</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() =>
+                      void removeMember({ projectId, userId: m.userId }).catch(
+                        (err: Error) => setError(err.message),
+                      )
+                    }
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
             </li>
           ))}
         </ul>

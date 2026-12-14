@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireProjectAccess, toPublicUser } from "./security";
 
 async function withSuiteMeta(ctx: QueryCtx, suite: Doc<"suites">) {
@@ -18,6 +18,41 @@ async function withSuiteMeta(ctx: QueryCtx, suite: Doc<"suites">) {
     creatorName: creator?.name ?? creator?.email ?? null,
     assignees,
   };
+}
+
+async function cascadeDeleteSuite(ctx: MutationCtx, suite: Doc<"suites">) {
+  const cases = await ctx.db
+    .query("testCases")
+    .withIndex("by_suite", (q) => q.eq("suiteId", suite._id))
+    .collect();
+  for (const testCase of cases) {
+    const attachments = await ctx.db
+      .query("attachments")
+      .withIndex("by_case", (q) => q.eq("testCaseId", testCase._id))
+      .collect();
+    for (const att of attachments) {
+      await ctx.storage.delete(att.storageId);
+      await ctx.db.delete(att._id);
+    }
+    await ctx.db.delete(testCase._id);
+  }
+
+  const runs = await ctx.db
+    .query("testRuns")
+    .withIndex("by_suite", (q) => q.eq("suiteId", suite._id))
+    .collect();
+  for (const run of runs) {
+    const results = await ctx.db
+      .query("testRunResults")
+      .withIndex("by_run", (q) => q.eq("testRunId", run._id))
+      .collect();
+    for (const result of results) {
+      await ctx.db.delete(result._id);
+    }
+    await ctx.db.delete(run._id);
+  }
+
+  await ctx.db.delete(suite._id);
 }
 
 export const listByProject = query({
@@ -106,14 +141,6 @@ export const remove = mutation({
     const suite = await ctx.db.get(suiteId);
     if (!suite) throw new Error("Suite not found.");
     await requireProjectAccess(ctx, suite.projectId);
-
-    const cases = await ctx.db
-      .query("testCases")
-      .withIndex("by_suite", (q) => q.eq("suiteId", suiteId))
-      .collect();
-    if (cases.length > 0) {
-      throw new Error("Move or delete test cases before deleting this suite.");
-    }
-    await ctx.db.delete(suiteId);
+    await cascadeDeleteSuite(ctx, suite);
   },
 });

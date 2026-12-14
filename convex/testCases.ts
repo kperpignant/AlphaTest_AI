@@ -6,7 +6,10 @@ import {
   query,
 } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { requireProjectAccess } from "./security";
+import {
+  assertProjectAiAllowed as ensureProjectAiAllowed,
+  requireProjectAccess,
+} from "./security";
 
 const caseType = v.union(
   v.literal("functional"),
@@ -94,6 +97,24 @@ export const assertProjectAccess = internalQuery({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
     await requireProjectAccess(ctx, projectId);
+    return true;
+  },
+});
+
+export const assertProjectAiAllowed = internalQuery({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }) => {
+    await requireProjectAccess(ctx, projectId);
+    await ensureProjectAiAllowed(ctx, projectId);
+    return true;
+  },
+});
+
+/** For scheduled jobs with no user JWT — only checks the project flag. */
+export const assertProjectAiFlag = internalQuery({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }) => {
+    await ensureProjectAiAllowed(ctx, projectId);
     return true;
   },
 });
