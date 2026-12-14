@@ -213,6 +213,13 @@ function MainView({
         />
       );
     case "settings":
-      return <SettingsPanel onBack={() => setView({ kind: "projects" })} />;
+      return (
+        <SettingsPanel
+          onBack={() => setView({ kind: "projects" })}
+          onOpenProject={(projectId) =>
+            setView({ kind: "project", projectId })
+          }
+        />
+      );
   }
 }

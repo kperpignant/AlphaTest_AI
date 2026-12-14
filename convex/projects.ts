@@ -216,6 +216,71 @@ export const archive = mutation({
   },
 });
 
+export const setArchived = mutation({
+  args: { projectId: v.id("projects"), archived: v.boolean() },
+  handler: async (ctx, { projectId, archived }) => {
+    await requireProjectAdmin(ctx, projectId);
+    await ctx.db.patch(projectId, {
+      archivedAt: archived ? Date.now() : undefined,
+    });
+  },
+});
+
+/** Super-admin view of every project with management metadata. */
+export const listAllForAdmin = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireSuperAdmin(ctx);
+    const projects = await ctx.db.query("projects").collect();
+    const enriched = await Promise.all(
+      projects.map(async (project) => {
+        const [suites, cases, runs, members] = await Promise.all([
+          ctx.db
+            .query("suites")
+            .withIndex("by_project", (q) => q.eq("projectId", project._id))
+            .collect(),
+          ctx.db
+            .query("testCases")
+            .withIndex("by_project", (q) => q.eq("projectId", project._id))
+            .collect(),
+          ctx.db
+            .query("testRuns")
+            .withIndex("by_project", (q) => q.eq("projectId", project._id))
+            .collect(),
+          ctx.db
+            .query("projectMembers")
+            .withIndex("by_project", (q) => q.eq("projectId", project._id))
+            .collect(),
+        ]);
+        const creator = project.createdById
+          ? await ctx.db.get(project.createdById)
+          : null;
+        const adminCount = members.filter(
+          (m) => memberRole(m, project) === "admin",
+        ).length;
+        return {
+          _id: project._id,
+          name: project.name,
+          key: project.key,
+          description: project.description ?? null,
+          createdAt: project.createdAt,
+          archivedAt: project.archivedAt ?? null,
+          aiToolsHidden: Boolean(project.aiToolsHidden),
+          creatorName: creator?.name ?? creator?.email ?? null,
+          counts: {
+            suites: suites.length,
+            cases: cases.length,
+            runs: runs.length,
+            members: members.length,
+            admins: adminCount,
+          },
+        };
+      }),
+    );
+    return enriched.sort((a, b) => b.createdAt - a.createdAt);
+  },
+});
+
 export const remove = mutation({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {

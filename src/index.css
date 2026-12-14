@@ -365,6 +365,24 @@ textarea:focus {
   border-radius: 6px;
 }
 
+.admin-panel {
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+
+.admin-project {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .admin-project {
+    align-items: flex-start;
+  }
+}
+
 .grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

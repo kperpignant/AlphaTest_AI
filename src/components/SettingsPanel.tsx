@@ -1,8 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
+import { AdminPanel } from "./AdminPanel";
 
-export function SettingsPanel({ onBack }: { onBack: () => void }) {
+export function SettingsPanel({
+  onBack,
+  onOpenProject,
+}: {
+  onBack: () => void;
+  onOpenProject?: (projectId: Id<"projects">) => void;
+}) {
   const me = useQuery(api.users.current);
   const setAiKeys = useMutation(api.users.setAiKeys);
   const clearAiKeys = useMutation(api.users.clearAiKeys);
@@ -10,6 +18,7 @@ export function SettingsPanel({ onBack }: { onBack: () => void }) {
   const [openaiApiKey, setOpenaiApiKey] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const isSuper = Boolean(me && "isSuperAdmin" in me && me.isSuperAdmin);
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
@@ -133,6 +142,8 @@ export function SettingsPanel({ onBack }: { onBack: () => void }) {
           </li>
         </ul>
       </div>
+
+      {isSuper ? <AdminPanel onOpenProject={onOpenProject} /> : null}
     </div>
   );
 }
