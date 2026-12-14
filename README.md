@@ -83,31 +83,21 @@ In the Vercel project → **Settings → Environment Variables**, set for **Prod
 | Name | Value |
 | --- | --- |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Clerk publishable key (`pk_…`). **Not** `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`. |
-| `VITE_CONVEX_URL` | Your Convex deployment URL (e.g. `https://….convex.cloud` from the Convex dashboard / `.env.local`). |
+| `CONVEX_DEPLOY_KEY` | Production deploy key from the Convex dashboard (Project Settings → Deploy Keys). Required so Vercel can push backend functions. |
 
-Then **redeploy** so the new build picks them up.
+`VITE_CONVEX_URL` is injected automatically by `convex deploy` during the Vercel build. You can still set it manually if you want; it is not required when `CONVEX_DEPLOY_KEY` is present.
+
+Without `CONVEX_DEPLOY_KEY`, the Vercel build fails with `MissingAccessToken`.
 
 ### 2. Build command
 
-`vercel.json` uses a plain Vite build (no Convex CLI during Vercel CI):
-
-```text
-npm run build
-```
-
-Push Convex functions separately from your machine (or CI with a deploy key):
-
-```bash
-npx convex deploy
-```
-
-Optional: to have Vercel run Convex deploy and inject `VITE_CONVEX_URL` automatically, set `CONVEX_DEPLOY_KEY` on Vercel and change the build command to:
+`vercel.json` deploys Convex functions to production, then builds the frontend:
 
 ```text
 npx convex deploy --cmd "npm run build" --cmd-url-env-var-name VITE_CONVEX_URL
 ```
 
-Without `CONVEX_DEPLOY_KEY`, that command fails with `MissingAccessToken`.
+Every GitHub push that triggers a Vercel deploy also pushes the backend. No separate `npx convex deploy` is needed for production.
 
 ### 3. Convex auth for production
 
@@ -137,10 +127,12 @@ npm run deploy:vercel
 
 | Script | Purpose |
 | --- | --- |
-| `npm run dev` | Vite dev server |
+| `npm run dev` | Vite dev server (frontend only) |
 | `npm run build` | Typecheck + production build |
-| `npm run deploy:vercel` | Convex deploy + Vite build |
-| `npx convex dev` | Push Convex functions + regenerate types |
+| `npm run deploy:vercel` | Local Convex deploy + Vite build (same flow as Vercel) |
+| `npx convex dev` | Local: push Convex functions to the *dev* deployment + regenerate types |
+
+Production backend deploys happen automatically via the Vercel build command when you push to GitHub.
 
 ---
 
